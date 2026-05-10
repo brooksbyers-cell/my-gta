@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Brooks A5 | Work & Play Legacy</title>
+    <style>
+        :root { --verified: #00bfff; --money: #2ecc71; --gold: #f1c40f; --road: #222; }
+        body { margin: 0; overflow: hidden; background: #0a0a0a; font-family: 'Inter', sans-serif; touch-action: none; user-select: none; }
+        
+        /* Owner Broadcast System */
+        #top-broadcast { position: fixed; top: 20px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.9); border: 2px solid var(--verified); color: white; padding: 15px 40px; border-radius: 10px; font-weight: 900; font-size: 22px; z-index: 9000; display: none; text-align: center; box-shadow: 0 0 20px var(--verified); text-transform: uppercase; }
+
+        /* HUD */
+        #hud { position: fixed; top: 0; width: 100%; height: 80px; display: flex; align-items: center; justify-content: space-between; padding: 0 30px; z-index: 1000; background: linear-gradient(to bottom, rgba(0,0,0,0.8), transparent); }
+        .money { color: var(--money); font-size: 36px; font-weight: 900; font-family: monospace; }
+        
+        /* Job UI */
+        #job-ui { position: fixed; top: 90px; right: 30px; background: rgba(0,0,0,0.8); border: 1px solid var(--gold); padding: 15px; border-radius: 8px; color: white; display: none; text-align: right; }
+        .earnings { color: var(--gold); font-size: 20px; font-weight: 800; }
+
+        /* Chat Feed */
+        #chat-feed { position: fixed; bottom: 120px; left: 20px; width: 320px; height: 240px; z-index: 900; pointer-events: none; display: flex; flex-direction: column-reverse; overflow: hidden; }
+        .chat-msg { color: white; font-size: 14px; margin-bottom: 5px; padding: 8px 12px; background: rgba(0,0,0,0.5); border-radius: 4px; animation: slideIn 0.2s ease; }
+        .chat-msg.owner { border-left: 4px solid var(--verified); background: rgba(0, 191, 255, 0.1); }
+
+        /* Owner Console */
+        #panel-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.9); z-index: 9999; display: none; align-items: center; justify-content: center; backdrop-filter: blur(10px); }
+        #panel-box { width: 400px; background: #111; padding: 30px; border-radius: 15px; border-top: 4px solid var(--verified); }
+        #console-input { width: 100%; padding: 15px; background: #000; border: 1px solid #444; color: #fff; border-radius: 8px; font-size: 16px; outline: none; box-sizing: border-box; }
+
+        /* Mobile Controls */
+        #controls { position: fixed; bottom: 30px; right: 30px; z-index: 1000; }
+        #btn-e { width: 100px; height: 100px; background: var(--gold); border: none; border-radius: 50%; font-size: 32px; font-weight: 900; box-shadow: 0 6px #967d09; cursor: pointer; }
+        #btn-e:active { transform: translateY(4px); box-shadow: none; }
+
+        @keyframes slideIn { from { transform: translateX(-20px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+        canvas { display: block; }
+    </style>
+</head>
+<body>
+
+<div id="top-broadcast">OWNER ☑: <span id="b-text"></span></div>
+
+<div id="job-ui">
+    <div style="font-size: 10px; opacity: 0.6;">SHIFT IN PROGRESS</div>
+    <div id="current-job" style="font-weight: 800;">CLUCKIN' BELL</div>
+    <div class="earnings">+$<span id="pay-val">0</span></div>
+</div>
+
+<div id="panel-overlay">
+    <div id="panel-box">
+        <h2 style="color:white; margin:0 0 15px 0;">OWNER PANEL ☑</h2>
+        <input type="text" id="console-input" placeholder="Broadcast or /rich, /tp 0...">
+        <button onclick="executeCommand()" style="width:100%; padding:15px; background:var(--verified); border:none; margin-top:15px; font-weight:900; border-radius:8px; cursor:pointer;">SUBMIT</button>
+        <button onclick="togglePanel()" style="width:100%; background:none; border:none; color:#555; margin-top:10px; cursor:pointer;">CLOSE</button>
+    </div>
+</div>
+
+<div id="chat-feed"></div>
+
+<div id="hud">
+    <div class="money">$<span id="money-val">0</span></div>
+    <button onclick="togglePanel()" style="background:#1a1a1a; border:1px solid var(--verified); color:var(--verified); padding:10px 20px; border-radius:8px; cursor:pointer; font-weight:bold;">OWNER MENU</button>
+</div>
+
+<div id="controls">
+    <button id="btn-e" onclick="toggleWork()">E</button>
+</div>
+
+<canvas id="gameCanvas"></canvas>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+let player = { x: 0, y: 0, angle: 0, speed: 0, money: 500, isWorking: false, sessionPay: 0 };
+let camera = { x: 0, y: 0 };
+let world = { roads: [], buildings: [], traffic: [] };
+let keys = {};
+
+const botNames = ["SkibidiRizz", "FanumTaxer", "L_Ratio", "SigmaPlayer", "Gamer_99"];
+const botLines = ["Who is the owner?", "W server", "Buying a new car soon", "I just made $1000!", "Stop crashing!", "Anyone want to race?"];
+
+function init() {
+    // Generate World
+    for(let i = -10000; i <= 10000; i += 5000) {
+        world.roads.push({x: -10000, y: i-600, w: 20000, h: 1200});
+        world.roads.push({x: i-600, y: -10000, w: 1200, h: 20000});
+    }
+    for(let x = -10000; x < 10000; x += 5000) {
+        for(let y = -10000; y < 10000; y += 5000) {
+            world.buildings.push({ x: x+1200, y: y+1200, w: 1200, h: 1200, label: "CLUCKIN' BELL", color: "#c0392b" });
+            world.buildings.push({ x: x+3000, y: y+3000, w: 800, h: 800, label: "MOD SHOP", color: "#2980b9" });
+        }
+    }
+    for(let i=0; i<100; i++) spawnTraffic();
+    setInterval(simulateChat, 4000);
+}
+
+function spawnTraffic() {
+    world.traffic.push({
+        x: (Math.random()-0.5)*15000,
+        y: (Math.random()-0.5)*15000,
+        angle: Math.random()*6,
+        speed: 3 + Math.random()*3,
+        color: `hsl(${Math.random()*360}, 40%, 50%)`
+    });
+}
+
+function executeCommand() {
+    const input = document.getElementById('console-input');
+    const val = input.value.trim();
+    if(!val) return;
+
+    if(val === '/rich') { player.money = 1000000; }
+    else if(val === '/tp 0') { player.x = 0; player.y = 0; }
+    else {
+        const b = document.getElementById('top-broadcast');
+        document.getElementById('b-text').innerText = val;
+        b.style.display = 'block';
+        setTimeout(() => b.style.display = 'none', 7000);
+        addChat("OWNER", val, true);
+    }
+    input.value = ""; togglePanel();
+}
+
+function toggleWork() {
+    let nearJob = null;
+    world.buildings.forEach(b => {
+        if(Math.hypot(player.x - (b.x+b.w/2), player.y - (b.y+b.h/2)) < 900) nearJob = b;
+    });
+
+    if(nearJob) {
+        player.isWorking = !player.isWorking;
+        document.getElementById('job-ui').style.display = player.isWorking ? 'block' : 'none';
+        if(player.isWorking) {
+            document.getElementById('current-job').innerText = nearJob.label;
+            addChat("SYSTEM", "Shift started at " + nearJob.label, false);
+        } else {
+            player.money += player.sessionPay;
+            addChat("SYSTEM", "Shift ended. Earned $" + player.sessionPay, false);
+            player.sessionPay = 0;
+        }
+    }
+}
+
+function addChat(sender, msg, isOwner) {
+    const feed = document.getElementById('chat-feed');
+    const div = document.createElement('div');
+    div.className = isOwner ? 'chat-msg owner' : 'chat-msg';
+    div.innerHTML = `<strong>${sender}${isOwner ? ' ☑' : ''}:</strong> ${msg}`;
+    feed.prepend(div);
+    if(feed.childNodes.length > 8) feed.lastChild.remove();
+}
+
+function simulateChat() {
+    const name = botNames[Math.floor(Math.random() * botNames.length)];
+    const text = botLines[Math.floor(Math.random() * botLines.length)];
+    addChat(name, text, false);
+}
+
+function togglePanel() {
+    const p = document.getElementById('panel-overlay');
+    p.style.display = (p.style.display === 'flex') ? 'none' : 'flex';
+}
+
+window.onkeydown = e => { keys[e.code] = true; if(e.code === 'KeyE') toggleWork(); };
+window.onkeyup = e => keys[e.code] = false;
+
+function update() {
+    if(keys['ArrowUp'] || keys['KeyW']) player.speed = Math.min(player.speed + 0.2, 12);
+    else if(keys['ArrowDown'] || keys['KeyS']) player.speed = Math.max(player.speed - 0.4, -6);
+    else player.speed *= 0.98;
+
+    if(Math.abs(player.speed) > 0.5) {
+        if(keys['ArrowLeft'] || keys['KeyA']) player.angle -= 0.05;
+        if(keys['ArrowRight'] || keys['KeyD']) player.angle += 0.05;
+    }
+
+    player.x += Math.cos(player.angle) * player.speed;
+    player.y += Math.sin(player.angle) * player.speed;
+
+    if(player.isWorking) {
+        player.sessionPay += 1;
+        document.getElementById('pay-val').innerText = player.sessionPay;
+    }
+
+    camera.x += (player.x - canvas.width/2 - camera.x) * 0.1;
+    camera.y += (player.y - canvas.height/2 - camera.y) * 0.1;
+
+    world.traffic.forEach(t => {
+        t.x += Math.cos(t.angle) * t.speed;
+        t.y += Math.sin(t.angle) * t.speed;
+        if(Math.random() < 0.01) t.angle += (Math.random()-0.5);
+    });
+
+    document.getElementById('money-val').innerText = player.money.toLocaleString();
+}
+
+function draw() {
+    ctx.fillStyle = "#0c0c0c"; ctx.fillRect(0,0,canvas.width, canvas.height);
+    ctx.save(); ctx.translate(-camera.x, -camera.y);
+
+    ctx.fillStyle = "#1b1b1b";
+    world.roads.forEach(r => ctx.fillRect(r.x, r.y, r.w, r.h));
+
+    world.buildings.forEach(b => {
+        ctx.fillStyle = b.color; ctx.fillRect(b.x, b.y, b.w, b.h);
+        ctx.fillStyle = "white"; ctx.font = "bold 40px Inter"; ctx.fillText(b.label, b.x+80, b.y+150);
+    });
+
+    world.traffic.forEach(t => {
+        ctx.save(); ctx.translate(t.x, t.y); ctx.rotate(t.angle);
+        ctx.fillStyle = t.color; ctx.fillRect(-30,-15,60,30); ctx.restore();
+    });
+
+    ctx.save(); ctx.translate(player.x, player.y); ctx.rotate(player.angle);
+    ctx.fillStyle = "#00bfff"; ctx.fillRect(-35,-18,70,36); ctx.restore();
+
+    ctx.restore(); update(); requestAnimationFrame(draw);
+}
+
+init(); draw();
+</script>
+</body>
+</html>
